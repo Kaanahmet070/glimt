@@ -27,7 +27,7 @@ When nothing is left to show, the strip returns to its previous colour and brigh
 
 1. Clone the repository:
    ```
-   git clone <repository-url>
+   git clone https://github.com/Kaanahmet070/claude-status-lights.git
    ```
 2. Check that the strip is found. Its address is discovered automatically:
    ```

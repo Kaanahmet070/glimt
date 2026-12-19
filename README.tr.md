@@ -27,7 +27,7 @@ Gösterilecek bir şey kalmayınca şerit önceki rengine ve parlaklığına, kl
 
 1. Depoyu indir:
    ```
-   git clone <depo-adresi>
+   git clone https://github.com/Kaanahmet070/claude-status-lights.git
    ```
 2. Şeridin bulunduğunu kontrol et. Adresi otomatik bulunur:
    ```
