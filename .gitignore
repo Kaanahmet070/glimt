@@ -1,0 +1,12 @@
+# Personal settings and device addresses: never commit these
+config.json
+config.json.tmp
+device.json
+*.log
+*.log.old
+.env
+
+__pycache__/
+*.pyc
+.venv/
+*.bak
