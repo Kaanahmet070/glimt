@@ -1,64 +1,83 @@
-# Claude Status Lights
+# Glimt
 
 **English** · [Türkçe](README.tr.md)
 
-See what [Claude Code](https://claude.com/claude-code) is doing without looking at the terminal. Hooks turn its events into light effects on a Govee LED strip and a Razer keyboard, drawn together frame by frame.
+Your lights show what [Claude Code](https://claude.com/claude-code) is doing: they ripple green when it finishes, glow orange while it waits for your answer, then go back to how they were.
 
-![The effect panel, with a live preview of the strip and the keyboard](docs/panel.png)
+![Glimt's window, with a live drawing of the lights in the room](docs/glimt.jpg)
 
-| Event | Effect |
+| What happened | What you see |
 |---|---|
-| Message received | 🔵 two waves flow out from the centre |
-| Task finished | 🟢 rings open from the centre |
-| Waiting for your answer or permission | 🟠 continuous waves until you reply |
-| No reply for 2 minutes | 🟠 the waves speed up |
+| Message received | 🔵 two waves from the middle outwards |
+| Finished | 🟢 rings opening from the middle |
+| Waiting for your answer or permission | 🟠 calm waves until you reply |
+| No reply for 2 minutes | 🟠 faster waves |
 | No reply for another 30 minutes | 🔴 slow red waves |
-| Stopped by an error | 🔴 two rings close in from the edges |
+| Stopped by an error | 🔴 two rings closing in from the edges |
 
-When nothing is left to show, the strip returns to its previous colour and brightness, and the keyboard goes back to its Synapse lighting.
+Every colour, speed and time can be changed in the app and tried on the real lights.
 
-## Requirements
+## Install
 
-- Windows and Python 3.10 or newer. There are no packages to install.
-- A Govee strip with **LAN Control** switched on in the Govee Home app. Developed on an H618C; other models are untested.
-- Optional: a Razer keyboard with Razer Synapse running.
+Needs 64-bit Windows 10 or 11.
 
-## Setup
+1. Download the zip from [Releases](https://github.com/Kaanahmet070/glimt/releases/latest) and extract it to a folder that can stay where it is.
+2. Open `Glimt.exe`. The program is not signed, so Windows may show "Windows protected your PC" the first time; **More info → Run anyway** opens it.
+3. Press **Connect** to connect Claude Code, then add your lights under **Lights**.
 
-1. Clone the repository:
-   ```
-   git clone https://github.com/Kaanahmet070/claude-status-lights.git
-   ```
-2. Check that the strip is found. Its address is discovered automatically:
-   ```
-   python govee_signal.py status
-   ```
-3. Copy the entries from [`hooks.example.json`](hooks.example.json) into `~/.claude/settings.json`, and replace the path with your own. If you already have hooks, add these next to them.
+To update, exit Glimt from the ring next to the clock and extract the new zip over the old folder. Your settings are in `data` and are kept.
 
-The first run creates `config.json` from `config.example.json`. If you own several Govee devices, put the strip's model in `sku`.
+To remove Glimt, press **Disconnect** under Settings, exit it from the ring next to the clock, and delete the folder and shortcuts.
 
-## Effect panel
+## Lights
 
-Run `panel.bat` or `python panel.py`, then open <http://127.0.0.1:8765>. You can change colours, speeds and durations, watch a live preview, and try effects on the real lights. The panel's interface is in Turkish, and it is only reachable from your own computer.
+| Light | What it needs | Tried on real hardware |
+|---|---|---|
+| Govee RGBIC strips | LAN Control switched on in the Govee Home app | H618C |
+| Razer keyboards | Razer Synapse running | Yes |
+| iStrip+ Bluetooth strips | The strip's Bluetooth address | Yes |
+| Clevo laptop keyboards (such as Monster) | Control Center installed | One model, single-zone |
+| Keyboards, mice, fans and more from other brands | [OpenRGB](https://openrgb.org) with its SDK server started | Not yet, only against a simulated server |
+| [WLED](https://kno.wled.ge) strips | Their address on your network | Not yet, only against a simulated server |
+| Anything in Home Assistant | A webhook automation | Not yet, only against a simulated server |
 
-## Try it by hand
+Something else? [One small Python file](docs/ADD-A-LIGHT.md) adds it. If you try one of the "not yet" lights, please [say how it went](https://github.com/Kaanahmet070/glimt/issues).
+
+A signal never changes the settings saved in your lights or their own programs. It is shown on top, then the light is given back.
+
+## Privacy
+
+Everything stays on your computer and your own network. There is no account and no tracking. Glimt goes online only when you press **Check for updates**, or if you add a web address yourself.
+
+## From a script
 
 ```
-python govee_signal.py send done
-python govee_signal.py preview wait 8
-python govee_signal.py send stop
+python\python.exe glimt.py send done
+python\python.exe glimt.py send wait
+python\python.exe glimt.py send stop
 ```
 
-## How it works
+## Build it yourself
 
-Each hook call sends a small message to a background process, starting it if needed. That process owns both devices, draws the same effect function on each, then restores them and exits. The strip is driven over the local network and the keyboard through the Razer Chroma SDK, so no cloud account or API key is needed.
+With Python 3.10 or newer; there are no packages to install. The C# compiler is part of Windows.
 
-| File | Purpose |
+```
+git clone https://github.com/Kaanahmet070/glimt.git
+cd glimt
+python tools/build.py
+python -m unittest discover tests
+```
+
+| Folder | |
 |---|---|
-| `govee_signal.py` | Effects, background process and hook handling |
-| `razer_keyboard.py` | Razer Chroma connection |
-| `panel.py`, `panel.html` | Effect panel |
+| `engine/` | Effects, the lights, the hook for Claude Code, and the local server behind the window |
+| `engine/lights/` | Kinds of light that can be added |
+| `ui/` | The interface |
+| `app/` | The Windows program around it |
+| `tools/` | Building and packaging |
+
+To release a version, change `VERSION`, add its section to `CHANGELOG.md`, and push a tag such as `v1.1.0`. GitHub builds, tests and publishes the zip.
 
 ## License
 
-[MIT](LICENSE). This is an unofficial hobby project, not affiliated with Anthropic, Govee or Razer.
+[MIT](LICENSE). A hobby project, not affiliated with Anthropic, Govee, Razer or the other makers named here.

@@ -26,7 +26,7 @@ def scale(rgb, f):
 
 
 class Keyboard:
-    def __init__(self, title="Claude Signals"):
+    def __init__(self, title="Glimt"):
         self.title = title
         self.uri = None
         self.last_beat = 0.0

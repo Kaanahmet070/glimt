@@ -1,58 +1,54 @@
-# Claude Status Lights
+# Glimt
 
 [English](README.md) · **Türkçe**
 
-[Claude Code](https://claude.com/claude-code)'un ne yaptığını terminale bakmadan gör. Hook'lar, olayları Govee LED şeritte ve Razer klavyede aynı anda çizilen ışık efektlerine dönüştürür.
+Işıkların, [Claude Code](https://claude.com/claude-code)'un ne yaptığını gösterir: iş bitince yeşil dalgalanır, cevabını beklerken turuncu yanar, sonra eski haline döner.
 
-![Şerit ve klavyenin canlı önizlemesiyle Efekt Paneli](docs/panel.png)
+![Glimt penceresi ve odadaki ışıkların canlı çizimi](docs/glimt.jpg)
 
-| Olay | Efekt |
+| Ne oldu | Ne görürsün |
 |---|---|
 | Mesaj alındı | 🔵 ortadan dışa iki dalga |
 | İş bitti | 🟢 ortadan açılan halkalar |
-| Cevap veya izin bekleniyor | 🟠 cevap verene kadar süren dalgalar |
+| Cevabını ya da iznini bekliyor | 🟠 cevap verene kadar sakin dalgalar |
 | 2 dakikadır cevap yok | 🟠 dalgalar hızlanır |
 | 30 dakika daha cevap yok | 🔴 yavaş kırmızı dalgalar |
-| Hata ile durdu | 🔴 kenarlardan ortaya iki halka |
+| Hata yüzünden durdu | 🔴 kenarlardan ortaya kapanan iki halka |
 
-Gösterilecek bir şey kalmayınca şerit önceki rengine ve parlaklığına, klavye de Synapse ayarlarına döner.
-
-## Gerekenler
-
-- Windows ve Python 3.10 veya üstü. Ek paket gerekmez.
-- Govee Home uygulamasında **LAN Control** ayarı açık bir Govee şerit. H618C ile geliştirildi, diğer modeller denenmedi.
-- İsteğe bağlı: Razer Synapse çalışırken bir Razer klavye.
+Bütün renkler, hızlar ve süreler uygulamadan değişir ve gerçek ışıklarda denenir.
 
 ## Kurulum
 
-1. Depoyu indir:
-   ```
-   git clone https://github.com/Kaanahmet070/claude-status-lights.git
-   ```
-2. Şeridin bulunduğunu kontrol et. Adresi otomatik bulunur:
-   ```
-   python govee_signal.py status
-   ```
-3. [`hooks.example.json`](hooks.example.json) içindekileri `~/.claude/settings.json` dosyana ekle ve dosya yolunu kendine göre değiştir. Zaten hook'ların varsa bunları yanlarına ekle.
+64 bit Windows 10 ya da 11 gerekir.
 
-İlk çalıştırmada `config.example.json` dosyasından `config.json` oluşturulur. Birden fazla Govee cihazın varsa şeridin modelini `sku` alanına yaz.
+1. [Releases](https://github.com/Kaanahmet070/glimt/releases/latest) sayfasından zip dosyasını indir ve kalıcı bir klasöre çıkar.
+2. `Glimt.exe` dosyasını aç. Program imzalı olmadığı için Windows ilk seferde "Windows kişisel bilgisayarınızı korudu" diyebilir; **Ek bilgi → Yine de çalıştır** ile açılır.
+3. **Bağla** düğmesiyle Claude Code'u bağla, sonra **Işıklar** sayfasından ışıklarını ekle.
 
-## Efekt Paneli
+Güncellemek için saatin yanındaki halkadan Glimt'ten çık ve yeni zip dosyasını eski klasörün üzerine çıkar. Ayarların `data` klasöründe durur ve korunur.
 
-`panel.bat` dosyasını veya `python panel.py` komutunu çalıştır, sonra <http://127.0.0.1:8765> adresini aç. Renkleri, hızları ve süreleri değiştirebilir, canlı önizlemeyi izleyebilir, efektleri gerçek ışıklarda deneyebilirsin. Panele yalnızca kendi bilgisayarından erişilir.
+Kaldırmak için Ayarlar'da **Bağlantıyı kes** düğmesine bas, saatin yanındaki halkadan çık, klasörü ve kısayolları sil.
 
-## Elle deneme
+## Işıklar
 
-```
-python govee_signal.py send done
-python govee_signal.py preview wait 8
-python govee_signal.py send stop
-```
+| Işık | Gereken | Gerçek cihazda denendi mi |
+|---|---|---|
+| Govee RGBIC şeritler | Govee Home'da LAN Control açık | H618C |
+| Razer klavyeler | Razer Synapse çalışıyor | Evet |
+| iStrip+ Bluetooth şeritler | Şeridin Bluetooth adresi | Evet |
+| Clevo laptop klavyeleri (Monster gibi) | Control Center kurulu | Bir model, tek bölgeli |
+| Diğer markaların klavye, fare, fan gibi cihazları | [OpenRGB](https://openrgb.org), SDK sunucusu açık | Henüz değil, yalnızca benzetilmiş sunucuyla |
+| [WLED](https://kno.wled.ge) şeritler | Ağındaki adresi | Henüz değil, yalnızca benzetilmiş sunucuyla |
+| Home Assistant'taki her şey | Webhook otomasyonu | Henüz değil, yalnızca benzetilmiş sunucuyla |
 
-## Nasıl çalışıyor
+Başka bir ışığın mı var? [Küçük bir Python dosyası](docs/ADD-A-LIGHT.md) ile eklenir (İngilizce). "Henüz değil" yazanlardan birini denersen [sonucu yaz](https://github.com/Kaanahmet070/glimt/issues).
 
-Her hook, arka plandaki sürece küçük bir mesaj gönderir; süreç yoksa başlatır. Bu süreç aynı efekti iki cihaza birden çizer, iş bitince ikisini de eski haline getirip kapanır. Şerit yerel ağdan, klavye Razer Chroma SDK üzerinden sürülür. Bulut hesabı veya API anahtarı gerekmez.
+Sinyaller, ışıklarında ya da onların kendi programlarında kayıtlı ayarları değiştirmez. Sinyal üstte görünür, sonra ışık geri verilir.
+
+## Gizlilik
+
+Her şey bilgisayarında ve kendi ağında kalır. Hesap ya da takip yoktur. Glimt internete yalnızca **Güncelleme ara** düğmesine basınca ya da kendin bir web adresi eklersen çıkar.
 
 ## Lisans
 
-[MIT](LICENSE). Anthropic, Govee veya Razer ile bağlantısı olmayan, resmî olmayan bir hobi projesidir.
+[MIT](LICENSE). Hobi projesidir; Anthropic, Govee, Razer ve burada adı geçen diğer üreticilerle bağlantısı yoktur. Geliştirme bilgileri [İngilizce sayfada](README.md#build-it-yourself).

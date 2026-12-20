@@ -1,12 +1,11 @@
-# Personal settings and device addresses: never commit these
-config.json
-config.json.tmp
-device.json
-*.log
-*.log.old
-.env
-
+# personal: settings, addresses, logs, add-ons
+/data/
+# built or fetched by tools/
+/Glimt.exe
+/Glimt.exe.config
+/engine/desk_led.exe
+/app/*.dll
+/app/WebView2-LICENSE.txt
+/app/*.g.cs
+/dist/
 __pycache__/
-*.pyc
-.venv/
-*.bak

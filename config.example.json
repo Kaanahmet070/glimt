@@ -1,29 +1,85 @@
 {
   "sku": "",
-  "ip": "",
   "quiet_hours": {
     "enabled": false,
     "start": "00:00",
     "end": "08:00"
   },
   "strip": {
-    "enabled": true,
+    "enabled": false,
     "points": 20,
     "fps": 25,
     "gamma": 1.8
   },
   "keyboard": {
-    "enabled": true,
+    "enabled": false,
     "fps": 25
   },
+  "desk": {
+    "enabled": false,
+    "address": "",
+    "fps": 25,
+    "gamma": 1.8,
+    "brightness": 1,
+    "rest_on": true,
+    "rest_color": [
+      255,
+      214,
+      170
+    ],
+    "rest_brightness": 1,
+    "hold_minutes": 10,
+    "late_release_minutes": 30,
+    "dim_by": "brightness",
+    "breath": {
+      "wait": 4,
+      "wait_urgent": 2,
+      "wait_late": 6
+    },
+    "breath_min": 0.22,
+    "colors": {
+      "wait": [
+        255,
+        50,
+        0
+      ],
+      "wait_urgent": [
+        255,
+        46,
+        0
+      ]
+    }
+  },
+  "laptop": {
+    "enabled": false,
+    "zones": 3,
+    "fps": 10,
+    "wake": true,
+    "gamma": 1.4,
+    "colors": {
+      "wait": [
+        255,
+        80,
+        0
+      ],
+      "wait_urgent": [
+        255,
+        74,
+        0
+      ]
+    },
+    "ambient": {
+      "on": false,
+      "effect": "aurora"
+    },
+    "effects": {}
+  },
   "wait": {
-    "_meaning": "Bekleme: calm_seconds sonra hizli dalga, urgent_minutes sonra yavas kirmizi dalga",
     "calm_seconds": 120,
     "urgent_minutes": 30
   },
   "effects": {
     "wait": {
-      "_meaning": "TURUNCU - cevap/izin bekliyorum (cevap verene kadar surer)",
       "kind": "ripple",
       "color": [
         255,
@@ -37,7 +93,6 @@
       "max": 1
     },
     "wait_urgent": {
-      "_meaning": "TURUNCU, hizli - 2 dakikadir cevap yok",
       "kind": "ripple",
       "color": [
         255,
@@ -51,7 +106,6 @@
       "max": 1
     },
     "wait_late": {
-      "_meaning": "KIRMIZI, yavas - uzun suredir cevap yok",
       "kind": "ripple",
       "color": [
         255,
@@ -65,7 +119,6 @@
       "max": 0.5
     },
     "done": {
-      "_meaning": "YESIL - is bitti: halkalar su damlasi gibi ortadan disa acilir",
       "enabled": true,
       "kind": "ring",
       "color": [
@@ -82,7 +135,6 @@
       "inward": false
     },
     "ack": {
-      "_meaning": "MAVI - mesajini aldim: iki dalga su damlasi gibi ortadan disa acilir",
       "enabled": true,
       "kind": "ring",
       "color": [
@@ -99,7 +151,6 @@
       "inward": false
     },
     "error": {
-      "_meaning": "KIRMIZI - hata: kenarlardan ortaya iki halka coker",
       "enabled": true,
       "kind": "ring",
       "color": [
@@ -115,5 +166,6 @@
       "width": 0.2,
       "decay": 0.6
     }
-  }
+  },
+  "lights": []
 }

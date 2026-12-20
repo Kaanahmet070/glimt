@@ -1,282 +1,32 @@
-"""Claude Code -> fluid light effects on a Govee RGBIC strip (LAN) and a Razer keyboard (Chroma SDK).
+"""Claude Code -> fluid light effects on every connected light.
 
-One background "light daemon" owns both devices while something is showing and draws
-the same effect on both, frame by frame. When nothing is left to show it puts the strip
-back exactly as it was, hands the keyboard back to Synapse, and exits.
-
-Usage:
-  python govee_signal.py hook             # Claude Code hooks (hook JSON on stdin)
-  python govee_signal.py send <action>    # done | ack | error | wait | restore  (from any script)
-  python govee_signal.py demo             # play every effect once (about 40 s)
-  python govee_signal.py status           # print the strip's current state
+One background process owns the lights while something is showing and draws the same effect on all of
+them, frame by frame. When nothing is left to show it puts every light back as it was, and exits.
+Built in here: a Govee strip (strip.py), a Razer keyboard (razer_keyboard.py), an iStrip+ Bluetooth strip
+(desk_led.py) and a Clevo laptop keyboard (laptop_kb.py). Everything else is in lights/.
+Started through glimt.py; see there for the commands.
 """
-import base64
 import datetime
 import json
 import math
 import os
-import shutil
 import socket
 import subprocess
 import sys
 import time
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-CONFIG_PATH = os.path.join(HERE, "config.json")
-EXAMPLE_PATH = os.path.join(HERE, "config.example.json")
-DEVICE_PATH = os.path.join(HERE, "device.json")
-LOG_PATH = os.path.join(HERE, "govee.log")
+import desk_led
+import laptop_kb
+from common import CONFIG_PATH, ROOT, load_json, log
+from effects import Effect, Solid
+from lights import Lights
+from strip import Strip
 
-SCAN_ADDR = ("239.255.255.250", 4001)
-LISTEN_PORT = 4002
-CMD_PORT = 4003
 DAEMON_ADDR = ("127.0.0.1", 47823)
 
 
-def log(msg):
-    try:
-        if os.path.exists(LOG_PATH) and os.path.getsize(LOG_PATH) > 200_000:
-            os.replace(LOG_PATH, LOG_PATH + ".old")
-        with open(LOG_PATH, "a", encoding="utf-8") as f:
-            f.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} {msg}\n")
-    except OSError:
-        pass
-
-
-def load_json(path, default):
-    try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return default
-
-
-def save_json(path, data):
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
-
-
-if not os.path.exists(CONFIG_PATH) and os.path.exists(EXAMPLE_PATH):
-    shutil.copyfile(EXAMPLE_PATH, CONFIG_PATH)  # first run: start from the example settings
-
-
-# ======================================================================= Govee strip
-
-def local_ip():
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        s.connect(("192.168.1.1", 1))
-        return s.getsockname()[0]
-    except OSError:
-        return None
-    finally:
-        s.close()
-
-
-def listener(timeout):
-    r = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    r.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    r.bind(("", LISTEN_PORT))
-    r.settimeout(timeout)
-    return r
-
-
-def scan(cfg, seconds=4):
-    want_sku = cfg.get("sku")
-    r = listener(0.8)
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
-    ip = local_ip()
-    if ip:
-        s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(ip))
-    msg = json.dumps({"msg": {"cmd": "scan", "data": {"account_topic": "reserve"}}}).encode()
-    end = time.time() + seconds
-    try:
-        while time.time() < end:
-            s.sendto(msg, SCAN_ADDR)
-            try:
-                data, _ = r.recvfrom(4096)
-            except socket.timeout:
-                continue
-            d = json.loads(data).get("msg", {}).get("data", {})
-            if d.get("ip") and (not want_sku or d.get("sku") == want_sku):
-                log(f"scan found {d.get('sku')} at {d['ip']}")
-                return d["ip"]
-    finally:
-        r.close()
-        s.close()
-    return None
-
-
-def _ble_packet(body):
-    body = body + [0] * (19 - len(body))
-    x = 0
-    for v in body:
-        x ^= v
-    return base64.b64encode(bytes(body + [x])).decode()
-
-
-class Strip:
-    def __init__(self, cfg):
-        self.cfg = cfg
-        self.ip = load_json(DEVICE_PATH, {}).get("ip") or cfg.get("ip")
-        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.last_frame = None
-
-    def _send(self, cmd, data):
-        self.sock.sendto(json.dumps({"msg": {"cmd": cmd, "data": data}}).encode(), (self.ip, CMD_PORT))
-
-    def status(self):
-        for attempt in range(2):
-            if self.ip:
-                r = listener(1.0)
-                try:
-                    for _ in range(3):
-                        try:
-                            self._send("devStatus", {})
-                            data, _ = r.recvfrom(4096)
-                            d = json.loads(data)["msg"]
-                            if d.get("cmd") == "devStatus":
-                                return d["data"]
-                        except (socket.timeout, OSError, ValueError, KeyError):
-                            pass
-                finally:
-                    r.close()
-            if attempt == 0:
-                new_ip = scan(self.cfg)
-                if not new_ip:
-                    break
-                self.ip = new_ip
-                save_json(DEVICE_PATH, {"ip": new_ip})
-        raise RuntimeError("LED strip not reachable (is LAN Control on?)")
-
-    def on(self, value=True):
-        self._send("turn", {"value": 1 if value else 0})
-
-    def brightness(self, value):
-        self._send("brightness", {"value": max(1, min(100, int(value)))})
-
-    def color(self, rgb):
-        r, g, b = rgb
-        self._send("colorwc", {"color": {"r": r, "g": g, "b": b}, "colorTemInKelvin": 0})
-
-    def kelvin(self, k):
-        self._send("colorwc", {"color": {"r": 0, "g": 0, "b": 0}, "colorTemInKelvin": int(k)})
-
-    def segments(self, colors):
-        """One colour per segment, all in a single UDP message (segments with the same colour share a packet)."""
-        if colors == self.last_frame:
-            return 0
-        prev = self.last_frame or [None] * len(colors)
-        groups = {}
-        for i, c in enumerate(colors):
-            if c != prev[i]:  # only segments that changed since the last frame
-                groups[c] = groups.get(c, 0) | (1 << i)
-        packets = [_ble_packet([0x33, 0x05, 0x15, 0x01, r, g, b, 0, 0, 0, 0, 0, m & 0xFF, (m >> 8) & 0xFF])
-                   for (r, g, b), m in groups.items()]
-        self._send("ptReal", {"command": packets})
-        self.last_frame = colors
-        return len(packets)
-
-    # --- real-time streaming mode (the one Govee Desktop / Razer sync use): smooth, the strip
-    #     blends between the points we send.
-    def _razer(self, body):
-        x = 0
-        for v in body:
-            x ^= v
-        self._send("razer", {"pt": base64.b64encode(bytes(body + [x])).decode()})
-
-    def stream_on(self):
-        self._razer([0xBB, 0x00, 0x01, 0xB1, 0x01])
-
-    def stream_off(self):
-        self._razer([0xBB, 0x00, 0x01, 0xB1, 0x00])
-
-    def stream_frame(self, colors, blend=True):
-        body = [0xBB, 0x00, 2 + 3 * len(colors), 0xB0, 0x01 if blend else 0x00, len(colors)]
-        for r, g, b in colors:
-            body += [r, g, b]
-        self._razer(body)
-
-    def apply(self, st):
-        """Put the strip back into a state read by status()."""
-        if not st.get("onOff"):
-            self.on(False)
-            return
-        self.on(True)
-        time.sleep(0.1)
-        k = st.get("colorTemInKelvin") or 0
-        if k:
-            self.kelvin(k)
-        else:
-            c = st.get("color", {})
-            self.color((c.get("r", 255), c.get("g", 255), c.get("b", 255)))
-        time.sleep(0.1)
-        self.brightness(st.get("brightness", 100))
-
-
-# ======================================================================= effects
-# Every effect is a function (t, p) -> intensity 0..1 plus a colour, where t is seconds
-# since the effect started and p is the distance from the middle (0 = centre, 1 = the ends).
-# The strip and the keyboard are both drawn from the same function, so they move together.
-
-def _gauss(x, w):
-    return math.exp(-(x / w) ** 2)
-
-
-def _ease(x):
-    x = min(1.0, max(0.0, x))
-    return x * x * (3 - 2 * x)
-
-
-class Effect:
-    def __init__(self, name, cfg):
-        self.name = name
-        self.e = cfg["effects"][name]
-        self.color = tuple(self.e["color"])
-        self.duration = self.e.get("duration")  # None = loops until stopped
-
-    def intensity(self, t, p):
-        e = self.e
-        kind = e["kind"]
-        if kind == "ripple":  # endless soft rings flowing out of the centre
-            phase = p / e["wavelength"] - t / e["period"]
-            crest = (0.5 + 0.5 * math.cos(2 * math.pi * phase)) ** e["sharpness"]
-            v = e["base"] + (1 - e["base"]) * crest
-            out = 1.0 if not self.duration else 1 - _ease((t - (self.duration - 0.6)) / 0.6)
-            return v * e.get("max", 1.0) * _ease(t / 0.8) * out
-        if kind == "bloom":  # waves open from the centre, fill the room, then fade
-            v = 0.0
-            for k in range(e["waves"]):
-                tau = t - k * e["gap"]
-                if tau <= 0:
-                    continue
-                front = tau * e["speed"]
-                v = max(v, _gauss(p - front, e["width"]), e["fill"] * (p < front) * math.exp(-tau * 1.2))
-            fade = 1 - _ease((t - (self.duration - e["fade"])) / e["fade"])
-            return v * fade
-        if kind == "ring":  # one soft ring travelling out (or in) and dying away
-            v = 0.0
-            for k in range(e.get("waves", 1)):
-                tau = t - k * e.get("gap", 0.6)
-                if tau <= 0:
-                    continue
-                front = tau * e["speed"]
-                pos = 1 - front if e.get("inward") else front
-                v = max(v, _gauss(p - pos, e["width"]) * math.exp(-tau * e["decay"]))
-            return v * (1 - _ease((t - (self.duration - 0.4)) / 0.4))
-        return 0.0
-
-    def rgb(self, t, p, gamma, levels=0):
-        v = max(0.0, min(1.0, self.intensity(t, p)))
-        if levels:  # fewer distinct shades -> fewer packets for the strip
-            v = round(v * levels) / levels
-        v = v ** gamma
-        return tuple(int(c * v) for c in self.color)
-
-
 # ======================================================================= the daemon
+
 
 class Daemon:
     def __init__(self, cfg, sock):
@@ -288,10 +38,15 @@ class Daemon:
         self.base = None           # (stage name, Effect, start) of the wait loop
         self.strip = None
         self.strip_orig = None
+        self.strip_ok = True
         self.kb = None
         self.kb_ok = cfg.get("keyboard", {}).get("enabled", False)
         self.last_strip = 0.0
         self.last_stream_on = 0.0
+        self.desk = desk_led.Desk(cfg, log)
+        self.desk.start()
+        self.laptop = laptop_kb.Signals(cfg)
+        self.lights = Lights(cfg)
         st = cfg.get("strip", {})
         self.nseg = st.get("points", 20)
         self.strip_fps = st.get("fps", 25)
@@ -299,7 +54,7 @@ class Daemon:
 
     # ---------------------------------------------------------- devices
     def take_strip(self):
-        if self.strip or not self.cfg.get("strip", {}).get("enabled", True):
+        if self.strip or not self.strip_ok or not self.cfg.get("strip", {}).get("enabled", False):
             return
         try:
             s = Strip(self.cfg)
@@ -314,14 +69,14 @@ class Daemon:
             self.last_stream_on = time.time()
         except Exception as e:
             log(f"strip unavailable: {e!r}")
-            self.cfg.setdefault("strip", {})["enabled"] = False
+            self.strip_ok = False  # not again while this process runs, so the other lights stay fluid
 
     def take_keyboard(self):
         if self.kb or not self.kb_ok:
             return
         import razer_keyboard as rk
         try:
-            self.kb = rk.Keyboard("Claude Signals").__enter__()
+            self.kb = rk.Keyboard("Glimt").__enter__()
         except Exception as e:
             log(f"keyboard unavailable: {e!r}")
             self.kb = None
@@ -355,20 +110,41 @@ class Daemon:
     # ---------------------------------------------------------- messages
     def handle(self, msg):
         action, session = msg.get("action"), msg.get("session", "")
+        if action == "tune":  # panel: live colour picking, many messages a second
+            if self.current and isinstance(self.current[0], Solid):
+                eff, started = self.current
+                eff.update(msg)
+                eff.duration = time.time() - started + Solid.KEEP
+            else:
+                self.current = None
+                self.queue = [(Solid(msg), None)] + [q for q in self.queue if not isinstance(q[0], Solid)]
+                self.desk.wake()
+                self.laptop.wake()
+            return
+        if action == "tune_stop":
+            self.queue = [q for q in self.queue if not isinstance(q[0], Solid)]
+            if self.current and isinstance(self.current[0], Solid):
+                self.current[0].duration = 0.001  # over now, on every light
+            return
         log(f"event {action} ({session[:8] or '-'})")
         fresh = load_json(CONFIG_PATH, None)  # pick up changes saved from the panel
         if fresh:
-            fresh.setdefault("strip", {})["enabled"] = self.cfg.get("strip", {}).get("enabled", True) and \
-                fresh.get("strip", {}).get("enabled", True)
             self.cfg = fresh
             st = fresh.get("strip", {})
             self.strip_fps = st.get("fps", self.strip_fps)
             self.strip_gamma = st.get("gamma", self.strip_gamma)
+            self.desk.configure(fresh)
+            self.laptop.configure(fresh)
+            self.lights.configure(fresh)
+        if action in ("wait", "done", "ack", "error", "preview"):
+            self.desk.wake()
+            self.laptop.wake()
         if action == "stop":  # panel: clear everything
             self.waiting.clear()
             self.queue.clear()
             self.current = None
             self.base = None
+            self.desk.clear()
         elif action == "preview":  # panel: play any effect for a while
             name = msg.get("effect")
             if name in self.cfg["effects"]:
@@ -405,12 +181,21 @@ class Daemon:
             return "wait_urgent"
         return "wait"
 
+    def desk_rests(self, eff, now):
+        """Nobody has answered for a very long time: the ceiling keeps reminding, but the desk LED
+        goes back to normal and is freed for the phone. The next signal brings it back."""
+        if self.current or not self.waiting or eff.name != "wait_late":
+            return False
+        w, limit = self.cfg["wait"], desk_led.settings(self.cfg)["late_release_minutes"]
+        late_from = min(self.waiting.values()) + w["calm_seconds"] + w["urgent_minutes"] * 60
+        return now - late_from >= limit * 60
+
     def effect_now(self, now):
         if self.current and now - self.current[1] >= self.current[0].duration:
             self.current = None
         if not self.current and self.queue:
             name, seconds = self.queue.pop(0)
-            eff = Effect(name, self.cfg)
+            eff = name if isinstance(name, Solid) else Effect(name, self.cfg)
             if seconds:
                 eff.duration = seconds
             now = self.ready()  # start the clock only once the devices can show it
@@ -438,14 +223,23 @@ class Daemon:
             self.drain()
             eff, t = self.effect_now(t0)
             if eff is None:
+                self.desk.show(None, 0)
+                self.laptop.end()
+                self.lights.show(None)
                 if idle_since is None:
                     idle_since = t0
                     self.release()
-                if t0 - idle_since > 1.5:  # nothing more came in: done
+                if t0 - idle_since > 1.5 and not self.desk.busy() and not self.lights.busy():  # nothing more came in: done
                     break
                 time.sleep(0.05)
                 continue
             idle_since = None
+            if self.desk_rests(eff, t0):
+                self.desk.show(None, 0, let_go=True)
+            else:
+                self.desk.show(eff, (self.current or self.base[1:])[1])
+            self.laptop.show(eff, t)
+            self.lights.show(eff, (self.current or self.base[1:])[1])
             self.take_strip()
             self.take_keyboard()
             if self.kb:
@@ -462,6 +256,9 @@ class Daemon:
                 self.strip.stream_frame([eff.rgb(t, p, self.strip_gamma) for p in seg_pos])
                 self.last_strip = t0
             time.sleep(max(0.0, frame - (time.time() - t0)))
+        self.desk.close()
+        self.laptop.end()
+        self.lights.close()
         self.release()
 
 
@@ -498,6 +295,9 @@ def daemon_main(first_msgs):
     except Exception as e:
         log(f"daemon ERROR {e!r}")
         try:
+            d.laptop.end()
+            d.lights.close()
+            d.desk.close()
             d.release()
         except Exception:
             pass
@@ -506,6 +306,7 @@ def daemon_main(first_msgs):
 
 
 # ======================================================================= entry points
+
 
 def daemon_running():
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -524,7 +325,7 @@ def send(msg):
 
 def deliver(msg):
     """Give an event to the running daemon, or start one for it."""
-    if msg["action"] in ("restore", "stop"):
+    if msg["action"] in ("restore", "stop", "tune_stop"):
         if daemon_running():
             send(msg)
         return  # nothing is showing, nothing to restore
@@ -536,7 +337,7 @@ def deliver(msg):
     pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
     exe = pyw if os.path.exists(pyw) else sys.executable
     flags = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED | NEW_GROUP | NO_WINDOW
-    subprocess.Popen([exe, os.path.abspath(__file__), "daemon", json.dumps(msg)],
+    subprocess.Popen([exe, os.path.join(ROOT, "glimt.py"), "daemon", json.dumps(msg)],
                      creationflags=flags, close_fds=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -586,8 +387,4 @@ def main():
     elif args[0] == "status":
         print(json.dumps(Strip(load_json(CONFIG_PATH, {})).status(), indent=2))
     else:
-        print(__doc__)
-
-
-if __name__ == "__main__":
-    main()
+        print(sys.modules["__main__"].__doc__)

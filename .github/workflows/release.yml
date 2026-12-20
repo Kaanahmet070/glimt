@@ -1,0 +1,39 @@
+# Push a tag such as v1.2.0 and this builds, tests and publishes that version.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: The tag, VERSION and CHANGELOG.md agree
+        run: |
+          v="$(cat VERSION)"
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "VERSION says $v, the tag says $GITHUB_REF_NAME"; exit 1; }
+          awk -v h="## $v" 'index($0,h)==1{on=1;next} /^## /{on=0} on' CHANGELOG.md > notes.md
+          [ -s notes.md ] || { echo "CHANGELOG.md has no section for $v"; exit 1; }
+      - run: python -m unittest discover tests
+      - run: python tools/build.py
+      - run: python tools/package.py
+      - name: The packaged program starts with its own Python
+        run: |
+          cd dist/Glimt
+          ./python/python.exe engine/panel.py --no-browser --port 8799 &
+          for i in $(seq 20); do curl -sf http://127.0.0.1:8799/api/version && break; sleep 1; done
+          curl -sf http://127.0.0.1:8799/api/version | grep "$(cat VERSION)"
+          curl -sf http://127.0.0.1:8799/api/lights | grep openrgb
+          echo '{"hook_event_name":"PostToolUse"}' | ./python/python.exe glimt.py hook
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.sha256 --title "Glimt $(cat VERSION)" --notes-file notes.md
